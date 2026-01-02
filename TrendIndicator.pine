@@ -1,0 +1,330 @@
+//@version=5
+indicator("Trend Indicator + Wyckoff Accumulation", overlay=true, max_labels_count=500)
+
+// ============================================================================
+// INPUTS - TREND INDICATOR
+// ============================================================================
+
+// Timeframe
+useCustomTimeframe = input.bool(false, "Use Custom Timeframe", group="📊 Trend Indicator - Timeframe")
+customTimeframe = input.timeframe("", "Custom Timeframe (leave empty for chart timeframe)", group="📊 Trend Indicator - Timeframe", tooltip="Examples: 15, 30, 60, 240, D, W. Leave empty to use chart timeframe.")
+
+// Parâmetros do RSI
+rsiLength = input.int(14, "RSI Length", minval=1, group="📊 Trend Indicator - RSI Settings")
+
+// Opções de Sinalização
+confirmOnClose = input.bool(true, "Confirm on Close (No Repaint)", group="📊 Trend Indicator - Signal Options")
+showOnlyOnTrendChange = input.bool(true, "Show Only on Trend Change", group="📊 Trend Indicator - Signal Options")
+
+// Zona Neutra
+useNeutralZone = input.bool(false, "Use Neutral Zone", group="📊 Trend Indicator - Neutral Zone")
+neutralThreshold = input.float(5.0, "Neutral Threshold (RSI distance from 50)", minval=0.0, step=0.5, group="📊 Trend Indicator - Neutral Zone", tooltip="RSI will be neutral when distance from 50 is less than this value")
+
+// Cores base (a transparência será aplicada dinamicamente baseada na força)
+longColorBase = input.color(color.green, "Long Color Base", group="📊 Trend Indicator - Colors")
+shortColorBase = input.color(color.red, "Short Color Base", group="📊 Trend Indicator - Colors")
+
+// Posicionamento e Força
+atrLengthTrend = input.int(14, "ATR Length for Position", minval=1, group="📊 Trend Indicator - Positioning")
+yOffsetATR = input.float(0.5, "Y Offset (ATR multiplier)", minval=0.0, step=0.1, group="📊 Trend Indicator - Positioning")
+strengthScale = input.float(2.0, "Strength Scale Factor", minval=0.1, step=0.1, group="📊 Trend Indicator - Strength Calculation")
+
+// ============================================================================
+// INPUTS - WYCKOFF ACCUMULATION
+// ============================================================================
+
+// Range Detection
+rangeLen       = input.int(50, "Lookback do Range (S/R)", minval=10, group="🔄 Wyckoff - Range Detection")
+minRangeBars   = input.int(20, "Mín. barras em range", minval=5, group="🔄 Wyckoff - Range Detection")
+maxRangePct    = input.float(0.06, "Range máx (% do preço)", step=0.01, minval=0.01, group="🔄 Wyckoff - Range Detection")
+
+// Spring Detection
+atrLen         = input.int(14, "ATR", minval=1, group="🔄 Wyckoff - Spring")
+springAtrMult  = input.float(0.8, "Spring: furo do suporte (ATR)", step=0.1, group="🔄 Wyckoff - Spring")
+
+// Test Detection
+testWindow     = input.int(20, "Janela p/ Test (barras)", minval=5, group="🔄 Wyckoff - Test")
+testTolAtr     = input.float(0.6, "Test: tolerância perto do suporte (ATR)", step=0.1, group="🔄 Wyckoff - Test")
+testVolMax     = input.float(0.9, "Test: vol máx (x média)", step=0.05, group="🔄 Wyckoff - Test")
+
+// Volume Settings
+volLen         = input.int(20, "Média de volume", minval=1, group="🔄 Wyckoff - Volume")
+sosBufferAtr   = input.float(0.2, "SOS: buffer acima da resistência (ATR)", step=0.1, group="🔄 Wyckoff - Volume")
+sosVolMult     = input.float(1.2, "SOS: vol mín (x média)", step=0.05, group="🔄 Wyckoff - Volume")
+
+// LPS Detection
+lpsWindow      = input.int(30, "Janela p/ LPS (barras)", minval=5, group="🔄 Wyckoff - LPS")
+lpsTolAtr      = input.float(0.6, "LPS: tolerância no reteste (ATR)", step=0.1, group="🔄 Wyckoff - LPS")
+lpsVolMax      = input.float(0.95, "LPS: vol máx (x média)", step=0.05, group="🔄 Wyckoff - LPS")
+
+// Display Options
+showSR         = input.bool(true, "Mostrar Suporte/Resistência", group="🔄 Wyckoff - Display")
+showWyckoffLabels = input.bool(true, "Mostrar Labels Wyckoff", group="🔄 Wyckoff - Display")
+showPhaseLabels = input.bool(true, "Mostrar Labels de Fase (Acumulação/Distribuição)", group="🔄 Wyckoff - Display")
+
+// Phase Detection
+phaseLookback = input.int(100, "Lookback para detecção de fase", minval=50, group="🔄 Wyckoff - Phase Detection")
+phaseMinRangeBars = input.int(15, "Mín. barras em range para fase", minval=10, group="🔄 Wyckoff - Phase Detection")
+
+// ============================================================================
+// FUNÇÕES AUXILIARES - TREND INDICATOR
+// ============================================================================
+
+// Função para calcular RSI (para uso com request.security)
+getRSIExpression(length) =>
+    ta.rsi(close, length)
+
+// ============================================================================
+// CÁLCULOS - TREND INDICATOR
+// ============================================================================
+
+// Determinar timeframe a usar e calcular RSI
+rsi = useCustomTimeframe and customTimeframe != "" ? request.security(syminfo.tickerid, customTimeframe, getRSIExpression(rsiLength), lookahead=barmerge.lookahead_off) : ta.rsi(close, rsiLength)
+
+// Calcular ATR para posicionamento e força (Trend Indicator)
+atrTrend = useCustomTimeframe and customTimeframe != "" ? request.security(syminfo.tickerid, customTimeframe, ta.atr(atrLengthTrend), lookahead=barmerge.lookahead_off) : ta.atr(atrLengthTrend)
+
+// Determinar estado da tendência baseado no RSI
+// RSI > 50 = Long (tendência de alta), RSI < 50 = Short (tendência de baixa)
+rsiDiff = math.abs(rsi - 50) // Distância do RSI em relação ao centro (50)
+trendState = useNeutralZone and rsiDiff < neutralThreshold ? 0 : (rsi > 50 ? 1 : -1)
+
+// Calcular força da tendência (0 a 1) baseada na distância do RSI do centro
+// RSI em 50 = força 0, RSI em 0 ou 100 = força máxima
+strengthNorm = rsiDiff / 50.0 // Normalizar para 0-1 (máximo é 50 de distância)
+strength = math.max(0, math.min(1, strengthNorm / strengthScale))
+
+// Determinar cor baseada na força
+// Usar transparência dinâmica: força baixa = mais transparente (claro), força alta = menos transparente (escuro)
+longTransparency = math.round(70 * (1 - strength))  // 70 quando força=0, 0 quando força=1
+shortTransparency = math.round(70 * (1 - strength)) // 70 quando força=0, 0 quando força=1
+
+longColor = color.new(longColorBase, int(longTransparency))
+shortColor = color.new(shortColorBase, int(shortTransparency))
+
+// ============================================================================
+// CONDIÇÕES DE SINAL - TREND INDICATOR
+// ============================================================================
+
+// Verificar confirmação de close
+isConfirmed = confirmOnClose ? barstate.isconfirmed : true
+
+// Detectar mudanças de tendência
+trendChangedToLong = isConfirmed and trendState == 1 and trendState[1] != 1
+trendChangedToShort = isConfirmed and trendState == -1 and trendState[1] != -1
+
+// Sinais conforme configuração
+showLongSignal = showOnlyOnTrendChange ? trendChangedToLong : (isConfirmed and trendState == 1)
+showShortSignal = showOnlyOnTrendChange ? trendChangedToShort : (isConfirmed and trendState == -1)
+
+// ============================================================================
+// CÁLCULOS - WYCKOFF ACCUMULATION
+// ============================================================================
+
+// Core metrics
+atr    = ta.atr(atrLen)
+volMA  = ta.sma(volume, volLen)
+
+rangeHigh = ta.highest(high, rangeLen)
+rangeLow  = ta.lowest(low, rangeLen)
+rangePct  = (rangeHigh - rangeLow) / (close == 0 ? 1 : close)
+
+// Range "estável" = range estreito por N barras
+inRangeRaw = rangePct <= maxRangePct
+// Verificar se todas as últimas minRangeBars barras estão em range (média = 1.0 significa todas)
+inRangeAvg = ta.sma(inRangeRaw ? 1.0 : 0.0, minRangeBars)
+inRange    = inRangeRaw and math.abs(inRangeAvg - 1.0) < 0.0001
+
+sup = rangeLow
+res = rangeHigh
+
+// ===== State machine =====
+var int   stage = 0   // 0=none, 1=spring, 2=test, 3=SOS, 4=LPS
+var int   springBar = na
+var float springLow = na
+var float breakoutLevel = na
+var int   sosBar = na
+
+// ===== Event detection =====
+// Spring: varre suporte e fecha de volta acima
+isSpring = inRange and low < (sup - atr * springAtrMult) and close > sup
+
+// Test: volta perto do suporte, com volume menor
+isTest = stage >= 1 and not na(springBar) and (bar_index - springBar) <= testWindow and
+     low >= (sup - atr * testTolAtr) and low <= (sup + atr * testTolAtr) and close > sup and
+     volume < (volMA * testVolMax)
+
+// SOS: rompe resistência com força e volume
+isSOS = stage >= 1 and close > (res + atr * sosBufferAtr) and volume > (volMA * sosVolMult)
+
+// LPS: reteste do nível (res virou suporte), com volume menor
+isLPS = stage >= 3 and not na(breakoutLevel) and not na(sosBar) and (bar_index - sosBar) <= lpsWindow and
+     low <= (breakoutLevel + atr * lpsTolAtr) and close >= breakoutLevel and
+     volume < (volMA * lpsVolMax)
+
+// ===== Update state =====
+if isSpring
+    stage := 1
+    springBar := bar_index
+    springLow := low
+
+if isTest
+    stage := math.max(stage, 2)
+
+if isSOS
+    stage := 3
+    breakoutLevel := res
+    sosBar := bar_index
+
+if isLPS
+    stage := 4
+
+// Reset conditions (simples)
+springExpired = stage == 1 and not na(springBar) and (bar_index - springBar) > testWindow
+lpsExpired    = stage == 3 and not na(sosBar) and (bar_index - sosBar) > lpsWindow
+thesisBroken  = stage >= 1 and not na(springLow) and close < (springLow - atr * 0.3)
+
+if springExpired or lpsExpired or thesisBroken
+    stage := 0
+    springBar := na
+    springLow := na
+    breakoutLevel := na
+    sosBar := na
+
+// ============================================================================
+// DETECÇÃO DE FASE - ACUMULAÇÃO/DISTRIBUIÇÃO
+// ============================================================================
+
+// Calcular topo e fundo do lookback para contexto
+phaseHigh = ta.highest(high, phaseLookback)
+phaseLow = ta.lowest(low, phaseLookback)
+phaseCenter = (phaseHigh + phaseLow) / 2
+
+// Verificar se estamos em range lateral (para fase)
+inPhaseRangeRaw = rangePct <= maxRangePct
+phaseRangeBars = ta.sma(inPhaseRangeRaw ? 1.0 : 0.0, phaseMinRangeBars)
+isInPhaseRange = inPhaseRangeRaw and math.abs(phaseRangeBars - 1.0) < 0.0001
+
+// Detectar ACUMULAÇÃO: range após queda (preço abaixo do centro do lookback), com padrões de acumulação
+// Condições: range estável, preço abaixo do centro, detectamos Spring/Test ou volume baixo no suporte
+priceBelowCenter = close < phaseCenter
+hasAccumulationPattern = stage >= 1  // Spring detectado ou padrões de acumulação
+
+isAccumulation = isInPhaseRange and priceBelowCenter and hasAccumulationPattern
+
+// Detectar DISTRIBUIÇÃO: range após alta (preço acima do centro do lookback), com padrões de distribuição
+// Condições: range estável, preço acima do centro, volume alto na resistência, upthrust pattern
+priceAboveCenter = close > phaseCenter
+upthrust = inRange and high > res and close < (res - atr * 0.3)  // Varreu resistência e fechou abaixo (dentro do range)
+highVolAtResistance = inRange and volume > (volMA * 1.5) and high >= (res - atr * 0.5) and close < res
+hasDistributionPattern = upthrust or highVolAtResistance
+
+isDistribution = isInPhaseRange and priceAboveCenter and hasDistributionPattern
+
+// State machine para fases (para evitar mudanças frequentes)
+var int currentPhase = 0  // 0=none, 1=accumulation, 2=distribution
+var int previousPhase = 0  // Para detectar mudanças
+var int phaseBar = na
+var int lastPhaseChangeBar = na
+
+// Atualizar fase apenas se houver confiança e não mudou recentemente
+minPhaseBars = 20
+canChangePhase = na(lastPhaseChangeBar) or (bar_index - lastPhaseChangeBar) >= minPhaseBars
+
+newPhase = currentPhase
+
+if isAccumulation and (currentPhase != 1) and canChangePhase
+    newPhase := 1
+    phaseBar := bar_index
+    lastPhaseChangeBar := bar_index
+
+if isDistribution and (currentPhase != 2) and canChangePhase
+    newPhase := 2
+    phaseBar := bar_index
+    lastPhaseChangeBar := bar_index
+
+// Reset fase se sair do range
+if not isInPhaseRange and currentPhase > 0
+    newPhase := 0
+    phaseBar := na
+
+// Detectar mudança antes de atualizar
+phaseChanged = newPhase != currentPhase
+
+// Atualizar fase
+previousPhase := currentPhase
+currentPhase := newPhase
+
+// ============================================================================
+// VISUALIZAÇÃO - TREND INDICATOR
+// ============================================================================
+
+// Obter dados de preço do timeframe (para posicionamento das labels)
+high_tf = useCustomTimeframe and customTimeframe != "" ? request.security(syminfo.tickerid, customTimeframe, high, lookahead=barmerge.lookahead_off) : high
+low_tf = useCustomTimeframe and customTimeframe != "" ? request.security(syminfo.tickerid, customTimeframe, low, lookahead=barmerge.lookahead_off) : low
+
+// Calcular posição Y com offset ATR
+yPosLong = low_tf - (atrTrend * yOffsetATR)
+yPosShort = high_tf + (atrTrend * yOffsetATR)
+
+// Plotar setas
+plotshape(showLongSignal, "Long Signal", shape.triangleup, location.belowbar, longColor, size=size.small)
+plotshape(showShortSignal, "Short Signal", shape.triangledown, location.abovebar, shortColor, size=size.small)
+
+// Criar labels conforme configuração
+// No modo "only on change", criar labels apenas em mudanças
+// No modo contínuo, criar labels mas limitar frequência para evitar excesso
+var int lastLabelBar = na
+
+if showOnlyOnTrendChange
+    // Modo: apenas em mudanças de tendência
+    if trendChangedToLong
+        label.new(bar_index, yPosLong, "Long", color=longColor, textcolor=color.white, style=label.style_label_up, size=size.small)
+    if trendChangedToShort
+        label.new(bar_index, yPosShort, "Short", color=shortColor, textcolor=color.white, style=label.style_label_down, size=size.small)
+else
+    // Modo contínuo: criar labels mas limitar frequência (a cada 5 candles ou em mudança)
+    shouldCreateLabel = na(lastLabelBar) or (bar_index - lastLabelBar >= 5) or trendChangedToLong or trendChangedToShort
+    if showLongSignal and shouldCreateLabel
+        label.new(bar_index, yPosLong, "Long", color=longColor, textcolor=color.white, style=label.style_label_up, size=size.small)
+        lastLabelBar := bar_index
+    if showShortSignal and shouldCreateLabel
+        label.new(bar_index, yPosShort, "Short", color=shortColor, textcolor=color.white, style=label.style_label_down, size=size.small)
+        lastLabelBar := bar_index
+
+// ============================================================================
+// VISUALIZAÇÃO - WYCKOFF ACCUMULATION
+// ============================================================================
+
+// Plot S/R
+plot(showSR and inRange ? sup : na, "Suporte (range)", style=plot.style_linebr, color=color.new(color.blue, 50))
+plot(showSR and inRange ? res : na, "Resistência (range)", style=plot.style_linebr, color=color.new(color.red, 50))
+
+// Labels
+f_label(_cond, _txt, _yloc, _col) =>
+    if showWyckoffLabels and _cond
+        label.new(bar_index, _yloc, _txt, style=label.style_label_left, textcolor=_col, color=color.new(_col, 80))
+
+f_label(isSpring, "Spring", low, color.lime)
+f_label(isTest,   "Test",   low, color.new(color.lime, 0))
+f_label(isSOS,    "SOS",    high, color.aqua)
+f_label(isLPS,    "LPS",    low, color.yellow)
+
+// Labels de Fase (Acumulação/Distribuição)
+if showPhaseLabels
+    // Label de ACUMULAÇÃO - mostrar quando fase mudar para acumulação
+    if phaseChanged and currentPhase == 1
+        label.new(bar_index, low - (atr * 2), "ACUMULAÇÃO", style=label.style_label_up, color=color.new(color.lime, 20), textcolor=color.lime, size=size.normal)
+    
+    // Label de DISTRIBUIÇÃO - mostrar quando fase mudar para distribuição
+    if phaseChanged and currentPhase == 2
+        label.new(bar_index, high + (atr * 2), "DISTRIBUIÇÃO", style=label.style_label_down, color=color.new(color.red, 20), textcolor=color.red, size=size.normal)
+
+// Alerts
+alertcondition(isSpring, "Wyckoff Spring", "Detectado: Spring (varreu suporte e voltou).")
+alertcondition(isTest,   "Wyckoff Test",   "Detectado: Test (perto do suporte com menor volume).")
+alertcondition(isSOS,    "Wyckoff SOS",    "Detectado: SOS (rompimento com força e volume).")
+alertcondition(isLPS,    "Wyckoff LPS",    "Detectado: LPS (reteste do nível com menor volume).")
+alertcondition(phaseChanged and currentPhase == 1, "Wyckoff Acumulação", "Detectado: Fase de Acumulação.")
+alertcondition(phaseChanged and currentPhase == 2, "Wyckoff Distribuição", "Detectado: Início de Fase de Distribuição.")
+

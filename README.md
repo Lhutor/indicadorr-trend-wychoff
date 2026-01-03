@@ -1,60 +1,72 @@
-# Indicador Trend + Wyckoff Accumulation
+# Indicador de Tendência - Long/Short com Força
 
-Indicador para TradingView (Pine Script v5) que combina análise de tendência com detecção de padrões Wyckoff.
+Indicador para TradingView em Pine Script v5 que identifica tendências de alta e baixa usando duas médias móveis configuráveis, com setas e texto "Long/Short" que variam de cor conforme a força da tendência.
 
-## 📊 Funcionalidades
+## Características
 
-### Trend Indicator
-- **Sinais Long/Short** baseados em RSI
-- Cores dinâmicas baseadas na força da tendência
-- Suporte a timeframe customizado
-- Zona neutra configurável
+- **Identificação de Tendência**: Usa duas médias móveis (fast e slow) para determinar tendências de alta (Long) e baixa (Short)
+- **Setas e Labels**: Mostra setas e texto "Long/Short" nos cruzamentos das médias móveis
+- **Cores Dinâmicas**: As cores das setas variam de claro para escuro conforme a força da tendência
+  - **Tendência Forte**: Cores mais escuras (intensas)
+  - **Tendência Fraca**: Cores mais claras (transparentes)
+- **Timeframe Configurável**: Permite usar dados de diferentes timeframes
+- **Sem Repaint**: Opção para confirmar sinais apenas no fechamento do candle
+- **Zona Neutra**: Opcional para evitar sinais falsos
 
-### Wyckoff Accumulation
-- **Detecção de Spring**: Varredura de suporte e retorno
-- **Detecção de Test**: Teste do suporte com volume reduzido
-- **Detecção de SOS**: Rompimento com força e volume
-- **Detecção de LPS**: Reteste do nível com volume reduzido
-- **Linhas de Suporte/Resistência**: Visualização do range
+## Configurações
 
-### Detecção de Fases
-- **ACUMULAÇÃO**: Detecta fase de acumulação após queda
-- **DISTRIBUIÇÃO**: Detecta início de fase de distribuição após alta
+### Médias Móveis
+- **Fast MA Length**: Comprimento da média rápida (padrão: 20)
+- **Slow MA Length**: Comprimento da média lenta (padrão: 80)
+- **MA Type**: Tipo de média móvel (EMA, SMA, WMA, RMA, VWMA)
 
-## 🚀 Como Usar
+### Timeframe
+- **Use Custom Timeframe**: Ativa/desativa timeframe customizado
+- **Custom Timeframe**: Timeframe personalizado (ex: "15", "30", "60", "240", "D", "W")
 
-1. Abra o TradingView
-2. Vá para o Pine Editor
-3. Cole o código do arquivo `TrendIndicator.pine`
-4. Salve o indicador
-5. Adicione ao gráfico
+### Sinalização
+- **Confirm on Close**: Evita repaint confirmando sinais apenas no fechamento
+- **Show Only on Trend Change**: Mostra sinais apenas em mudanças de tendência
 
-## ⚙️ Configurações
+### Cores
+- **Long Color Base**: Cor base para sinais Long (verde)
+- **Short Color Base**: Cor base para sinais Short (vermelho)
 
-### Trend Indicator
-- **RSI Length**: Período do RSI (padrão: 14)
-- **Timeframe Customizado**: Opção para usar timeframe diferente do gráfico
-- **Zona Neutra**: Ativar/desativar zona neutra no RSI
+### Outras Opções
+- **Zona Neutra**: Para evitar sinais em condições neutras
+- **Posicionamento**: Ajuste do offset das setas/labels usando ATR
+- **Strength Scale**: Fator de escala para cálculo da força da tendência
 
-### Wyckoff
-- **Range Detection**: Configurações para detectar ranges laterais
-- **Spring/Test/SOS/LPS**: Parâmetros de detecção de cada padrão
-- **Volume Settings**: Configurações de volume para cada padrão
-- **Display Options**: Opções de visualização (linhas S/R, labels, fases)
+## Como Usar
 
-## 📝 Notas
+1. Abra o TradingView e vá para o Pine Editor
+2. Copie e cole o código do arquivo `TrendIndicator.pine`
+3. Clique em "Salvar" e depois "Adicionar ao Gráfico"
+4. Configure os parâmetros conforme sua preferência nas configurações do indicador
 
-- O indicador funciona melhor em timeframes maiores (1h, 4h, diário)
-- Ajuste os parâmetros conforme o ativo e timeframe
-- Os labels de fase aparecem quando as condições são detectadas
+## Sinais
 
-## 🔔 Alertas
+- **Long (Tendência de Alta)**: Quando a média rápida cruza acima da média lenta
+  - Seta verde para cima
+  - Label "Long"
+  
+- **Short (Tendência de Baixa)**: Quando a média rápida cruza abaixo da média lenta
+  - Seta vermelha para baixo
+  - Label "Short"
 
-O indicador inclui alertas para:
-- Spring detectado
-- Test detectado
-- SOS detectado
-- LPS detectado
-- Fase de Acumulação detectada
-- Fase de Distribuição detectada
+## Requisitos
 
+- TradingView (conta gratuita ou paga)
+- Pine Script v5
+
+## Licença
+
+Este indicador é fornecido como está, para uso pessoal e educacional.
+
+## Autor
+
+Lhutor
+
+## Repositório
+
+https://github.com/Lhutor/indicadorr-trend-wychoff.git
